@@ -12,6 +12,10 @@ open StockPredictions.xcodeproj   # pick a simulator, press Run
 ```
 If `xcodebuild` complains about Command Line Tools: `sudo xcode-select -s /Applications/Xcode.app`.
 
+## Paper trading and "what if"
+- **Buy / Short** on any stock's page records a virtual trade at the shown price; the Portfolio tab tracks live P&L (no real orders, ever).
+- **What if I had traded?** replays any past entry (and optional exit) date day by day, long or short, and compares following the model's Buy signals against simply holding.
+
 ## Layout
 - `Core/` – `StockCore` Swift package: indicators, predictor, Yahoo client. Self-checks: `cd Core && swift run verify` (add `--live` to hit the free data sources)
 - `App/` – SwiftUI app (watchlist, detail with Swift Charts, search)

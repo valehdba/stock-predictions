@@ -46,16 +46,21 @@ public enum Predictor {
 
         let bt = runBacktest ? backtest(closes: closes, horizon: horizonDays) : nil
         let agreement = abs(factors.map { $0.value.sign }.reduce(0, +)) / Double(factors.count)
-        var conf = 0.25 + 0.35 * agreement + 0.15 * abs(score)
-        if let bt, bt.samples >= 30 { conf += 0.25 * max(0, (bt.hitRate - 0.5) * 2) }
-        conf = min(max(conf, 0.05), 0.85)                              // never claim certainty
+        // Out-of-sample tests (30 large caps, 5y, 5-day horizon) showed ~50% direction accuracy for every
+        // technical factor, so confidence is deliberately low and capped at 50%. The only way to earn
+        // more is for this stock's own backtest to beat the better of "always up" / "always down".
+        var conf = 0.10 + 0.20 * agreement + 0.10 * abs(score)
+        if let bt, bt.samples >= 30 {
+            conf += 0.30 * max(0, bt.hitRate - max(bt.baseline, 1 - bt.baseline)) * 4
+        }
+        conf = min(max(conf, 0.05), 0.50)
 
         return Prediction(score: score, signal: Signal(score: score), confidence: conf,
                           horizonDays: horizonDays, expectedReturn: expRet,
                           forecast: points, factors: factors, backtest: bt)
     }
 
-    static func factors(for c: [Double]) -> [Factor]? {
+    public static func factors(for c: [Double]) -> [Factor]? {
         guard let last = c.last, let s20 = Indicators.sma(c, 20), let s50 = Indicators.sma(c, 50),
               let rsi = Indicators.rsi(c), let macd = Indicators.macd(c),
               let pb = Indicators.percentB(c), c.count > 11 else { return nil }
@@ -77,6 +82,9 @@ public enum Predictor {
             Factor(name: "Bollinger %B", detail: String(format: "%.2f", pb), value: clamp((0.5 - pb) * 2) * 0.6, weight: 0.10),
         ]
     }
+
+    /// Technical-only score in [-1, 1] for a price series, or nil if there is too little data.
+    public static func score(closes: [Double]) -> Double? { factors(for: closes).map(combine) }
 
     static func combine(_ f: [Factor]) -> Double {
         let wsum = f.map(\.weight).reduce(0, +)

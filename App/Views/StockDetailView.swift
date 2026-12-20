@@ -6,6 +6,12 @@ struct StockDetailView: View {
     @Environment(WatchlistStore.self) private var store
     let symbol: String
     @State private var model = StockViewModel()
+    #if DEBUG
+    @State private var showWhatIf = false
+    private let autoOpenWhatIf = UserDefaults.standard.bool(forKey: "openWhatIf")      // simulator check: -openWhatIf YES
+    #else
+    @State private var showWhatIf = false
+    #endif
 
     var body: some View {
         ScrollView {
@@ -21,7 +27,13 @@ struct StockDetailView: View {
         }
         .navigationTitle(symbol)
         .navigationBarTitleDisplayMode(.inline)
-        .task { await model.load(symbol, client: store.client) }
+        .navigationDestination(isPresented: $showWhatIf) { WhatIfView(symbol: symbol, candles: model.candles) }
+        .task {
+            await model.load(symbol, client: store.client)
+            #if DEBUG
+            if autoOpenWhatIf { showWhatIf = true }
+            #endif
+        }
     }
 
     @ViewBuilder
@@ -37,7 +49,7 @@ struct StockDetailView: View {
                 Spacer()
                 VStack(alignment: .trailing, spacing: 6) {
                     SignalBadge(signal: p.signal)
-                    Text("Confidence \(Int(p.confidence * 100))%").font(.caption).foregroundStyle(.secondary)
+                    Text("Experimental · confidence \(Int(p.confidence * 100))%").font(.caption).foregroundStyle(.secondary)
                 }
             }
 
@@ -57,6 +69,16 @@ struct StockDetailView: View {
                     }
                 }
             }
+
+            PaperTradeCard(symbol: symbol, price: model.lastClose ?? 0)
+
+            NavigationLink {
+                WhatIfView(symbol: symbol, candles: model.candles)
+            } label: {
+                Label("What if I had traded? (time machine)", systemImage: "clock.arrow.circlepath")
+                    .frame(maxWidth: .infinity)
+            }
+            .buttonStyle(.bordered)
 
             if let b = p.backtest {
                 GroupBox("Track record (this stock, past year)") {
@@ -86,7 +108,7 @@ struct StockDetailView: View {
                 }
             }
 
-            Text("Educational use only. Not financial advice. Models cannot predict markets reliably; past performance does not guarantee future results.")
+            Text("Experimental. In backtests on 30 large-cap US stocks over 5 years, these indicators predicted 5-day direction no better than chance (~50%). Educational use only. Not financial advice. Models cannot predict markets reliably; past performance does not guarantee future results.")
                 .font(.footnote).foregroundStyle(.secondary)
         }
         .padding()

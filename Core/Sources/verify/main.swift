@@ -29,7 +29,7 @@ print("downtrend:", pd.signal.rawValue, pd.score, pd.expectedReturn, "conf", pd.
 check(pu.score > 0 && pu.expectedReturn > 0, "uptrend -> bullish")
 check(pd.score < 0 && pd.expectedReturn < 0, "downtrend -> bearish")
 check(pu.forecast.count == 5 && pu.forecast.allSatisfy { $0.low < $0.expected && $0.expected < $0.high }, "forecast band ordered")
-check(pu.confidence <= 0.85, "confidence capped")
+check(pu.confidence <= 0.50 && pd.confidence <= 0.50, "confidence capped at 50%")
 check(Predictor.predict(candles: Array(up.prefix(30))) == nil, "too little data -> nil")
 
 // Parsing, including null (halted) days
@@ -51,6 +51,25 @@ check(withNews.factors.count == 7 && withNews.score >= pu.score - 0.2, "news fac
 let facts = #"{"facts":{"us-gaap":{"Revenues":{"units":{"USD":[{"start":"2023-01-01","end":"2023-03-31","val":100},{"start":"2023-04-01","end":"2023-06-30","val":100},{"start":"2023-07-01","end":"2023-09-30","val":100},{"start":"2023-10-01","end":"2023-12-31","val":100},{"start":"2024-01-01","end":"2024-03-31","val":120}]}},"NetIncomeLoss":{"units":{"USD":[{"start":"2023-01-01","end":"2023-03-31","val":10},{"start":"2023-04-01","end":"2023-06-30","val":10},{"start":"2023-07-01","end":"2023-09-30","val":10},{"start":"2023-10-01","end":"2023-12-31","val":10},{"start":"2024-01-01","end":"2024-03-31","val":24}]}}}}}"#
 let fu = try EdgarClient.summarize(companyFacts: Data(facts.utf8))
 check(abs(fu.revenueGrowthYoY! - 0.2) < 1e-9 && abs(fu.netMargin! - 0.2) < 1e-9 && fu.score > 0, "edgar summarize (\(fu.summary))")
+
+// Simulation
+let lin = series { 100 + Double($0) }                         // +1 per day
+let cal = Calendar.current
+let w = Simulator.whatIf(candles: lin, entry: lin[10].date, quantity: 10, side: .long)!
+check(abs(w.entryPrice - 110) < 1e-9 && abs(w.pnl - Double(lin.count - 11) * 10) < 1e-6, "whatIf long pnl")
+check(abs(w.points[1].dayChange - 10) < 1e-9 && w.maxDrawdownPct == 0, "whatIf daily change / no drawdown on uptrend")
+let sh = Simulator.whatIf(candles: lin, entry: lin[10].date, quantity: 10, side: .short)!
+check(abs(sh.pnl + w.pnl) < 1e-9 && sh.maxDrawdownPct < 0, "whatIf short mirrors long")
+let ex = Simulator.whatIf(candles: lin, entry: lin[10].date, exit: lin[20].date, quantity: 1, side: .long)!
+check(ex.points.count == 11 && abs(ex.pnl - 10) < 1e-9, "whatIf with exit date (\(ex.points.count) pts)")
+check(Simulator.whatIf(candles: lin, entry: Date.distantFuture, quantity: 1, side: .long) == nil, "whatIf entry after data -> nil")
+var tr = PaperTrade(symbol: "X", side: .long, quantity: 5, entryPrice: 100)
+check(abs(tr.pnl(at: 110) - 50) < 1e-9 && tr.isOpen, "paper trade open pnl")
+tr.exitPrice = 90
+check(abs(tr.pnl(at: 500) + 50) < 1e-9 && !tr.isOpen, "paper trade closed pnl fixed at exit")
+let sr = Simulator.followSignals(candles: up)!
+check(sr.points.count > 100 && sr.daysInMarket >= 0 && sr.daysInMarket <= 1, "followSignals runs (strategy \(sr.strategyReturn), hold \(sr.buyAndHoldReturn))")
+check(abs(sr.buyAndHoldReturn - (up.last!.close / up[60].close - 1)) < 1e-9, "followSignals buy&hold matches price move")
 
 // Live checks (free sources): `swift run verify --live`
 if CommandLine.arguments.contains("--live") {
